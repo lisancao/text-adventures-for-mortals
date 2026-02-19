@@ -21,7 +21,7 @@ from typing import Any, Optional
 from rpg_engine.game_state import (
     get_player, get_location, get_npc, get_npcs_at_location,
     get_connected_locations, player_has_item, get_active_quests,
-    find_entity,
+    find_entity, find_path,
 )
 
 
@@ -327,11 +327,18 @@ def _extract_target_stateful(text: str, action_type: str,
 
     # --- Try matching location names (for move/look) ---
     if action_type in ("move", "look"):
+        # First try direct connections.
         connections = get_connected_locations(data, location_id)
         conn_locs = [c["location"] for c in connections]
         loc_match = _match_entity_name(text, conn_locs)
         if loc_match:
             return loc_match["name"], loc_match["id"], "location", ""
+        # For move, also try all world locations (pathfinding handles the route).
+        if action_type == "move":
+            all_locs = data.get("locations", [])
+            loc_match = _match_entity_name(text, all_locs)
+            if loc_match:
+                return loc_match["name"], loc_match["id"], "location", ""
 
     # --- If talk action but no NPC matched, the whole thing might be a topic ---
     if action_type == "talk":
@@ -382,8 +389,9 @@ def _match_entity_name(text: str, entities: list[dict]) -> Optional[dict]:
                 score = 100 + len(name)
             # Check individual words of multi-word names (e.g. "sister vale" -> "vale").
             elif " " in name:
+                _stop = {"the", "a", "an", "of", "to", "in", "at", "on", "and", "for", "is", "it", "by"}
                 for word in name.split():
-                    if len(word) > 2 and re.search(r'\b' + re.escape(word) + r'\b', text_lower):
+                    if len(word) > 2 and word not in _stop and re.search(r'\b' + re.escape(word) + r'\b', text_lower):
                         score = max(score, 50 + len(word))
             # Substring match.
             elif name in text_lower:
@@ -543,16 +551,37 @@ def _validate_move(action: dict, data: dict, location_id: str,
     if not connections:
         return _invalid(action, "There's nowhere to go from here.")
 
-    # If we already resolved a target location.
-    if target_id:
+    # --- Helper: check if a direct connection is usable ---
+    def _try_direct(conn_id):
         for conn in connections:
-            if conn["location"].get("id", "") == target_id:
+            if conn["location"].get("id", "") == conn_id:
                 if conn.get("blocked_by"):
                     return _invalid(
                         action,
                         f"The way to {conn['location'].get('name', '?')} is blocked: {conn['blocked_by']}",
                     )
-                return _valid(action, target_id, conn["location"].get("name", ""))
+                return _valid(action, conn_id, conn["location"].get("name", ""))
+        return None
+
+    # If we already resolved a target location, try direct first, then pathfind.
+    if target_id:
+        direct = _try_direct(target_id)
+        if direct:
+            return direct
+        # Not adjacent — pathfind to it.
+        path = find_path(data, location_id, target_id)
+        if path:
+            next_hop = path[0]
+            dest = get_location(data, target_id)
+            dest_name = dest.get("name", target_id) if dest else target_id
+            next_loc = get_location(data, next_hop)
+            next_name = next_loc.get("name", next_hop) if next_loc else next_hop
+            result = _valid(action, next_hop, next_name)
+            if len(path) > 1:
+                result["path_note"] = f"Heading toward {dest_name} (via {next_name}, {len(path)} stops)."
+            else:
+                result["path_note"] = f"Heading toward {dest_name} (next stop)."
+            return result
 
     # Try direction.
     if direction:
@@ -567,7 +596,7 @@ def _validate_move(action: dict, data: dict, location_id: str,
                 loc = conn["location"]
                 return _valid(action, loc.get("id", ""), loc.get("name", ""))
 
-    # Try name substring match.
+    # Try name substring match against direct connections.
     if target:
         target_lower = target.lower()
         for conn in connections:
@@ -581,6 +610,27 @@ def _validate_move(action: dict, data: dict, location_id: str,
                     )
                 loc = conn["location"]
                 return _valid(action, loc.get("id", ""), loc.get("name", ""))
+
+        # Not a direct connection — try substring match against all locations, then pathfind.
+        all_locs = data.get("locations", [])
+        for loc in all_locs:
+            loc_name = loc.get("name", "").lower()
+            loc_id = loc.get("id", "").lower()
+            if target_lower in loc_name or target_lower in loc_id:
+                if loc.get("id") == location_id:
+                    return _invalid(action, "You're already here.")
+                path = find_path(data, location_id, loc["id"])
+                if path:
+                    next_hop = path[0]
+                    dest_name = loc.get("name", loc["id"])
+                    next_loc = get_location(data, next_hop)
+                    next_name = next_loc.get("name", next_hop) if next_loc else next_hop
+                    result = _valid(action, next_hop, next_name)
+                    if len(path) > 1:
+                        result["path_note"] = f"Heading toward {dest_name} (via {next_name}, {len(path)} stops)."
+                    else:
+                        result["path_note"] = f"Heading toward {dest_name} (next stop)."
+                    return result
 
     available = [
         f"{conn.get('direction', '?')} -> {conn['location'].get('name', '?')}"
@@ -758,6 +808,14 @@ def resolve_outcome(validated: dict, data: dict) -> dict[str, Any]:
 
     fn = resolver.get(action_type, _resolve_generic)
     outcome = fn(action, target, target_name, topic, data)
+
+    # For multi-hop movement, include the path note.
+    path_note = validated.get("path_note")
+    if path_note:
+        outcome["description"] = path_note
+        outcome["narrative_hints"].insert(
+            0, "The player is traveling through intermediate locations toward a destination."
+        )
 
     # Attach secondary actions as narrative hints.
     secondary = action.get("secondary_actions", [])

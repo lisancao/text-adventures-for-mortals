@@ -135,6 +135,34 @@ def get_connected_locations(data: dict, location_id: str) -> list[dict]:
     return result
 
 
+def find_path(data: dict, from_id: str, to_id: str) -> list[str]:
+    """BFS shortest path between two locations. Returns list of location IDs
+    from start (exclusive) to destination (inclusive), or [] if unreachable.
+    Blocked connections are excluded from the search."""
+    if from_id == to_id:
+        return []
+
+    from collections import deque
+    visited = {from_id}
+    queue = deque([(from_id, [])])
+
+    while queue:
+        current, path = queue.popleft()
+        for conn in get_connected_locations(data, current):
+            if conn.get("blocked_by"):
+                continue
+            next_id = conn["location"].get("id", "")
+            if not next_id or next_id in visited:
+                continue
+            new_path = path + [next_id]
+            if next_id == to_id:
+                return new_path
+            visited.add(next_id)
+            queue.append((next_id, new_path))
+
+    return []
+
+
 # ---------------------------------------------------------------------------
 # NPC queries
 # ---------------------------------------------------------------------------
