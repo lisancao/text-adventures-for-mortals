@@ -53,7 +53,7 @@ def generate_world(genre: str, name: str = "", seed: int = None,
     quests = _generate_quests(template, locations, npcs, rng)
     items = _generate_items(template, rng)
     factions = _generate_factions(template, rng)
-    encounters = _generate_encounters(template, locations, npcs, rng)
+    encounters = _generate_encounters(template, locations, npcs, quests, rng)
     world_rules = _generate_world_rules(template, name)
     player = _generate_player(template, start_location, rng)
 
@@ -607,6 +607,14 @@ def _generate_quests(template: dict, locations: list[dict],
         if lt:
             loc_by_type.setdefault(lt, []).append(loc)
 
+    # Index NPCs by location for quest-giver assignment.
+    npcs_by_loc = {}
+    for npc in npcs:
+        npcs_by_loc.setdefault(npc.get("location", ""), []).append(npc)
+
+    # Location id → name lookup.
+    loc_names = {loc["id"]: loc["name"] for loc in locations}
+
     quests = []
     used_names = set()
 
@@ -623,7 +631,9 @@ def _generate_quests(template: dict, locations: list[dict],
         # Generate stages.
         stages = []
         stage_templates = pattern.get("stage_templates", [])
-        for st in stage_templates:
+        num_stages = len(stage_templates)
+
+        for stage_idx, st in enumerate(stage_templates):
             loc_type = st.get("location_type", "any")
             # Find a matching location.
             if loc_type in loc_by_type:
@@ -635,11 +645,14 @@ def _generate_quests(template: dict, locations: list[dict],
                 stage_loc = rng.choice(locations)
                 location_id = stage_loc["id"]
 
-            # Fill template variables.
+            # Fill template variables — track substituted NPC.
             objective = st.get("objective", "Do something.")
+            stage_npc = None
             if "{npc}" in objective and npcs:
-                npc = rng.choice(npcs)
-                objective = objective.replace("{npc}", npc["name"])
+                # Prefer an NPC at this stage's location.
+                local_npcs = npcs_by_loc.get(location_id, [])
+                stage_npc = rng.choice(local_npcs) if local_npcs else rng.choice(npcs)
+                objective = objective.replace("{npc}", stage_npc["name"])
             if "{location}" in objective:
                 loc = rng.choice(locations)
                 objective = objective.replace("{location}", loc["name"])
@@ -647,14 +660,49 @@ def _generate_quests(template: dict, locations: list[dict],
                 pool = name_pools.get(field, ["something"])
                 objective = objective.replace(f"{{{field}}}", rng.choice(pool), 1)
 
+            # --- Build conditions and triggers based on stage role ---
+            conditions = []
+            triggers = []
+            loc_display = loc_names.get(location_id, location_id.replace("_", " ")) if location_id != "any" else "anywhere"
+
+            if location_id != "any":
+                conditions.append({"type": "at_location", "location": location_id})
+
+            if stage_idx == 0:
+                # Stage 0: activation requires talking to an NPC.
+                if stage_npc is None and npcs:
+                    local_npcs = npcs_by_loc.get(location_id, [])
+                    stage_npc = rng.choice(local_npcs) if local_npcs else rng.choice(npcs)
+                if stage_npc:
+                    conditions.append({"type": "action_type", "action_type": "talk"})
+                    triggers.append(f"Talk to {stage_npc['name']} at {loc_display}")
+                    # Store quest hook on the NPC so narrative prompts can mention it.
+                    stage_npc.setdefault("quest_hooks", []).append({
+                        "quest_id": quest_id,
+                        "quest_name": quest_name,
+                        "role": "quest_giver",
+                    })
+                else:
+                    triggers.append(f"Visit {loc_display}")
+
+            elif stage_idx == num_stages - 1 and pattern.get("type", "") in ("fetch", "escort", "delivery"):
+                # Final stage of return-type quests: arriving is enough.
+                triggers.append(f"Return to {loc_display}")
+
+            else:
+                # Middle stages: detect action from objective verb.
+                action_type = _action_type_from_objective(objective)
+                if action_type:
+                    conditions.append({"type": "action_type", "action_type": action_type})
+                npc_name = stage_npc["name"] if stage_npc else None
+                triggers.append(_build_trigger_text(action_type, npc_name, loc_display, objective))
+
             stages.append({
                 "objective": objective,
                 "location": location_id,
-                "triggers": [],
-                "conditions": [
-                    {"type": "at_location", "location": location_id}
-                ] if location_id != "any" else [],
-                "hints": [f"Look around {location_id.replace('_', ' ')} for clues."],
+                "triggers": triggers,
+                "conditions": conditions,
+                "hints": [f"Look around {loc_display} for clues."] if location_id != "any" else [f"This can happen anywhere."],
                 "completion": f"Stage completed: {objective}",
             })
 
@@ -668,6 +716,44 @@ def _generate_quests(template: dict, locations: list[dict],
         })
 
     return quests
+
+
+# Verb → action_type mapping for quest stage conditions.
+_VERB_ACTION_MAP = [
+    ({"learn", "ask", "hear", "speak", "talk", "tell", "return", "report", "meet"}, "talk"),
+    ({"investigate", "explore", "search", "reach", "scout", "survey"}, "look"),
+    ({"find", "take", "retrieve", "collect", "gather", "pick", "grab", "steal"}, "take"),
+    ({"decide", "understand", "reflect", "consider", "choose"}, None),  # at_location only
+]
+
+
+def _action_type_from_objective(objective: str) -> str | None:
+    """Detect the required action_type from a stage objective's leading verb."""
+    first_word = objective.lstrip().split()[0].lower().rstrip(".,!") if objective.strip() else ""
+    for verbs, action in _VERB_ACTION_MAP:
+        if first_word in verbs:
+            return action
+    # Default: if the objective mentions making a choice or stand, talk.
+    lower = objective.lower()
+    if "make your" in lower or "confront" in lower:
+        return "talk"
+    return None
+
+
+def _build_trigger_text(action_type: str | None, npc_name: str | None,
+                        loc_display: str, objective: str) -> str:
+    """Build a human-readable trigger string for a quest stage."""
+    if action_type == "talk" and npc_name:
+        return f"Talk to {npc_name}" + (f" at {loc_display}" if loc_display != "anywhere" else "")
+    if action_type == "talk":
+        return f"Speak with someone" + (f" at {loc_display}" if loc_display != "anywhere" else "")
+    if action_type == "look":
+        return f"Investigate {loc_display}"
+    if action_type == "take":
+        return f"Search {loc_display} for what you need"
+    if loc_display == "anywhere":
+        return objective
+    return f"Go to {loc_display}"
 
 
 # ---------------------------------------------------------------------------
@@ -756,11 +842,32 @@ def _generate_factions(template: dict, rng: random.Random) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def _generate_encounters(template: dict, locations: list[dict],
-                          npcs: list[dict], rng: random.Random) -> list[dict]:
-    """Generate encounters bound to locations."""
+                          npcs: list[dict], quests: list[dict],
+                          rng: random.Random) -> list[dict]:
+    """Generate encounters bound to locations, wired to quest progression."""
     enc_types = template.get("encounter_types", [])
     encounters = []
     used_ids = set()
+
+    # Build quest location maps for wiring encounters → quest advancement.
+    # stage0_locs: location_id → quest_id  (dialogue encounters activate quests)
+    # investigate_locs: location_id → quest_id  (discovery encounters advance quests)
+    stage0_locs = {}
+    investigate_locs = {}
+    for quest in quests:
+        quest_id = quest["id"]
+        stages = quest.get("stages", [])
+        if stages:
+            loc0 = stages[0].get("location", "")
+            if loc0 and loc0 != "any":
+                stage0_locs[loc0] = quest_id
+        # Middle stages with look/take actions map to discovery advancement.
+        for stage in stages[1:]:
+            for cond in stage.get("conditions", []):
+                if cond.get("type") == "action_type" and cond.get("action_type") in ("look", "take"):
+                    sloc = stage.get("location", "")
+                    if sloc and sloc != "any":
+                        investigate_locs[sloc] = quest_id
 
     for etype in enc_types:
         enc_type = etype.get("type", "combat")
@@ -814,6 +921,20 @@ def _generate_encounters(template: dict, locations: list[dict],
                         "id": f"discovered_{loc['id']}",
                         "content": f"You discovered something significant at {loc['name']}.",
                     },
+                })
+
+            # Wire dialogue encounters to quest activation (stage 0).
+            if enc_type == "dialogue" and loc["id"] in stage0_locs:
+                encounter["consequences"].append({
+                    "type": "advance_quest",
+                    "quest_id": stage0_locs[loc["id"]],
+                })
+
+            # Wire discovery encounters to quest advancement (investigation stages).
+            if enc_type == "discovery" and loc["id"] in investigate_locs:
+                encounter["consequences"].append({
+                    "type": "advance_quest",
+                    "quest_id": investigate_locs[loc["id"]],
                 })
 
             encounters.append(encounter)

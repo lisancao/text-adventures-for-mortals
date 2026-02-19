@@ -54,7 +54,12 @@ def _cond_at_location(params: Any, ctx: dict) -> bool:
 @condition("action_type")
 def _cond_action_type(params: Any, ctx: dict) -> bool:
     """Last action was of a specific type."""
-    target = params if isinstance(params, str) else params.get("type", "")
+    if isinstance(params, str):
+        target = params
+    else:
+        # Check "action_type" key first, fall back to "type" (which may
+        # collide with the condition-type field, so prefer the explicit key).
+        target = params.get("action_type", "") or params.get("type", "")
     action = ctx.get("action", {})
     return action.get("action_type", "") == target
 
@@ -385,9 +390,11 @@ def check_quest_triggers(data: dict, action: dict = None,
                     "stage_idx": stage_idx,
                     "match_type": "structured",
                 })
-                continue
+            # Structured conditions exist — don't fall back to fuzzy.
+            continue
 
-        # Fallback: check trigger strings.
+        # Fallback: check trigger strings (only for stages with no
+        # structured conditions, i.e. legacy data).
         triggers = stage.get("triggers", [])
         if triggers and action:
             for trigger_text in triggers:
