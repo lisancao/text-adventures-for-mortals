@@ -1,6 +1,11 @@
 __pycache__/
 *.pyc
 *.pyo
+*.egg-info/
+*.egg
+dist/
+build/
+.venv/
 .env
 *.yaml
 !genre_templates/
