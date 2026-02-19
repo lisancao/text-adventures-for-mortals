@@ -15,7 +15,7 @@ from typing import Any, Optional
 
 import yaml
 
-from game_state import (
+from rpg_engine.game_state import (
     get_location, get_npcs_at_location, get_npc_disposition,
     get_active_quests, get_quest_stage, get_player, get_player_inventory,
     get_player_knowledge, get_connected_locations, get_faction_reputation,
@@ -61,7 +61,7 @@ def resolve_scene_context(data: dict, scene_type: str = "exploration",
 def resolve_dialogue_context(data: dict, npc_id: str,
                              session: dict = None) -> dict[str, Any]:
     """Build context specifically for an NPC dialogue scene."""
-    from game_state import get_npc
+    from rpg_engine.game_state import get_npc
     npc = get_npc(data, npc_id)
     if not npc:
         warnings.warn(f"NPC '{npc_id}' not found.")
@@ -78,7 +78,7 @@ def resolve_combat_context(data: dict, enemies: list[str],
     base = resolve_scene_context(data, scene_type="combat", session=session)
     base["enemies"] = []
     for enemy_id in enemies:
-        from game_state import get_npc
+        from rpg_engine.game_state import get_npc
         enemy = get_npc(data, enemy_id)
         if enemy:
             base["enemies"].append(_resolve_npc_full(data, enemy))
@@ -618,7 +618,7 @@ def _build_instructions(scene_type: str, context: dict) -> str:
 
 if __name__ == "__main__":
     import sys
-    from game_state import load_game_data
+    from rpg_engine.game_state import load_game_data
 
     if len(sys.argv) < 2:
         print("Usage: python scene_engine.py <game_data_dir> [scene_type]")

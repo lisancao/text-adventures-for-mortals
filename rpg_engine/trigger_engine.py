@@ -19,7 +19,7 @@ just needs to register its triggers in the same format.
 import re
 from typing import Any, Optional
 
-from game_state import (
+from rpg_engine.game_state import (
     get_player, get_location, get_npc, get_npcs_at_location,
     get_npc_disposition, get_active_quests, get_quest, get_quest_stage,
     player_has_item, player_knows, get_faction_reputation,
@@ -544,7 +544,7 @@ def apply_all_triggers(fired: dict, data: dict,
 
 if __name__ == "__main__":
     import sys
-    from game_state import load_game_data
+    from rpg_engine.game_state import load_game_data
 
     if len(sys.argv) < 2:
         print("Usage: python trigger_engine.py <game_data_dir> [action_text]")
@@ -564,7 +564,7 @@ if __name__ == "__main__":
     }
 
     if len(sys.argv) > 2:
-        from action_resolver import classify_action
+        from rpg_engine.action_resolver import classify_action
         player_input = " ".join(sys.argv[2:])
         action = classify_action(player_input, data)
         print(f"Action: {action['action_type']} target={action['target']} topic={action['topic']}")

@@ -22,12 +22,9 @@ import argparse
 import sys
 from pathlib import Path
 
-# Add engine dir to path.
-sys.path.insert(0, str(Path(__file__).parent))
-
-from game_registry import GameRegistry
-from game_state import load_game_data, get_player, get_world_summary
-from map_renderer import render_ascii_map
+from rpg_engine.game_registry import GameRegistry
+from rpg_engine.game_state import load_game_data, get_player, get_world_summary
+from rpg_engine.map_renderer import render_ascii_map
 
 
 # ---------------------------------------------------------------------------
@@ -36,8 +33,8 @@ from map_renderer import render_ascii_map
 
 def cmd_new(args):
     """Generate a new world."""
-    from world_generator import generate_world
-    from genre_templates import GENRES
+    from rpg_engine.world_generator import generate_world
+    from rpg_engine.genre_templates import GENRES
 
     genre = args.genre
     if genre not in GENRES:
@@ -85,7 +82,7 @@ def cmd_list(args):
 
     if not games:
         print("\n  No games. Create one: python3 cli.py new <genre>")
-        from genre_templates import GENRES
+        from rpg_engine.genre_templates import GENRES
         print(f"  Genres: {', '.join(GENRES.keys())}")
         print()
         return
@@ -122,8 +119,8 @@ def cmd_play(args):
         return
 
     # Import game_master functions.
-    from game_master import run_play as _run_play, run_resume as _run_resume
-    from session import list_saves
+    from rpg_engine.game_master import run_play as _run_play, run_resume as _run_resume
+    from rpg_engine.session import list_saves
 
     # Update last played.
     registry.update(game["id"], last_played=__import__('datetime').datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
@@ -251,7 +248,7 @@ def cmd_delete(args):
 
 def cmd_genres(args):
     """List available genres."""
-    from genre_templates import GENRES
+    from rpg_engine.genre_templates import GENRES
 
     print("\n  Available genres:\n")
     for genre_id, template in GENRES.items():

@@ -32,7 +32,7 @@ def generate_world(genre: str, name: str = "", seed: int = None,
 
     Returns a summary dict with counts.
     """
-    from genre_templates import GENRES
+    from rpg_engine.genre_templates import GENRES
 
     template = GENRES.get(genre)
     if not template:
@@ -61,7 +61,7 @@ def generate_world(genre: str, name: str = "", seed: int = None,
     _place_items_in_locations(locations, items, rng)
 
     # Generate simulation data (schedules, relationships, faction dynamics).
-    from simulation import (
+    from rpg_engine.simulation import (
         generate_npc_schedules, generate_npc_relationships,
         generate_faction_territories, generate_faction_relations,
         save_simulation_state,
@@ -518,7 +518,7 @@ def _generate_npcs(template: dict, locations: list[dict],
             })
 
         # Voice profile from archetype.
-        from npc_voice import VOICE_ARCHETYPES
+        from rpg_engine.npc_voice import VOICE_ARCHETYPES
         voice_key = archetype.get("voice", "innkeeper")
         voice_profile = copy.deepcopy(VOICE_ARCHETYPES.get(voice_key, {}))
 

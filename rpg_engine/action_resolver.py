@@ -18,7 +18,7 @@ action (social/rest) with secondary intents preserved.
 import re
 from typing import Any, Optional
 
-from game_state import (
+from rpg_engine.game_state import (
     get_player, get_location, get_npc, get_npcs_at_location,
     get_connected_locations, player_has_item, get_active_quests,
     find_entity,
@@ -806,7 +806,7 @@ def _resolve_look(action, target, target_name, topic, data):
 
 
 def _resolve_talk(action, target, target_name, topic, data):
-    from game_state import get_npc_disposition
+    from rpg_engine.game_state import get_npc_disposition
     npc = get_npc(data, target)
     disposition = "neutral"
     if npc:
@@ -955,7 +955,7 @@ def _resolve_generic(action, target, target_name, topic, data):
 
 def apply_consequences(consequences: list[dict], data: dict) -> list[str]:
     """Apply outcome consequences to game state. Returns log of changes."""
-    from game_state import (
+    from rpg_engine.game_state import (
         update_player_location, add_to_inventory, remove_from_inventory,
         add_player_knowledge, update_npc_disposition, advance_quest,
         update_faction_reputation, record_event,
@@ -1041,7 +1041,7 @@ def apply_consequences(consequences: list[dict], data: dict) -> list[str]:
 
 if __name__ == "__main__":
     import sys
-    from game_state import load_game_data
+    from rpg_engine.game_state import load_game_data
 
     if len(sys.argv) < 3:
         print("Usage: python action_resolver.py <game_data_dir> '<player input>'")

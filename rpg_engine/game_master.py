@@ -29,40 +29,37 @@ import sys
 import time
 from pathlib import Path
 
-# Add parent to path for imports.
-sys.path.insert(0, str(Path(__file__).parent))
-
-from game_state import (
+from rpg_engine.game_state import (
     load_game_data, save_full_state, get_player, get_location,
     get_npcs_at_location, get_active_quests, get_quest_stage, get_npc,
     record_event, get_world_summary,
 )
-from scene_engine import (
+from rpg_engine.scene_engine import (
     resolve_scene_context, resolve_dialogue_context, resolve_combat_context,
     build_narrative_prompt,
 )
-from action_resolver import (
+from rpg_engine.action_resolver import (
     classify_action, validate_action, resolve_outcome, apply_consequences,
 )
-from session import (
+from rpg_engine.session import (
     new_session, start_turn, record_turn, save_session, load_session,
     list_saves, create_snapshot, get_conversation_context, get_action_summary,
     set_flag, get_flag, has_flag, set_active_scene, get_active_scene,
 )
-from trigger_engine import (
+from rpg_engine.trigger_engine import (
     evaluate_all, apply_all_triggers, apply_encounter_effects, apply_quest_trigger,
 )
-from npc_voice import (
+from rpg_engine.npc_voice import (
     VOICE_ARCHETYPES, build_voice_instructions, format_voice_report,
 )
-from world_validator import (
+from rpg_engine.world_validator import (
     PRESETS as WORLD_PRESETS, load_preset, validate_text,
     format_validation_report,
 )
-from narrative_analyzer import (
+from rpg_engine.narrative_analyzer import (
     analyze_narrative, score_narrative, format_report as format_quality_report,
 )
-from simulation import (
+from rpg_engine.simulation import (
     advance_simulation, format_simulation_events,
     load_simulation_state, save_simulation_state,
 )
@@ -203,7 +200,7 @@ def _game_loop(data: dict, session: dict, game_dir: str,
             continue
 
         if player_input.lower() == "map":
-            from map_renderer import render_ascii_map
+            from rpg_engine.map_renderer import render_ascii_map
             player = get_player(data)
             print()
             print(render_ascii_map(data, player_location=player.get("location", "")))
@@ -290,7 +287,7 @@ def _process_turn(player_input: str, data: dict, session: dict, game_dir: str,
     if scene_type == "dialogue" and validated.get("resolved_target"):
         npc = get_npc(data, validated["resolved_target"])
         if npc:
-            from scene_engine import _resolve_npc_full
+            from rpg_engine.scene_engine import _resolve_npc_full
             context["dialogue_target"] = _resolve_npc_full(data, npc)
 
     prompt = build_narrative_prompt(context, action=player_input, outcome=outcome)

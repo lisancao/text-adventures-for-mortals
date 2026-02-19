@@ -389,8 +389,7 @@ def _draw_connection(grid: list[list[str]],
 
 if __name__ == "__main__":
     import sys
-    sys.path.insert(0, str(__import__('pathlib').Path(__file__).parent))
-    from game_state import load_game_data, get_player
+    from rpg_engine.game_state import load_game_data, get_player
 
     if len(sys.argv) < 2:
         print("Usage: python map_renderer.py <game_data_dir>")
